@@ -1,59 +1,62 @@
-JENKINS FILE
---------------
+
 pipeline {
     agent any
 
+    environment {
+        TOMCAT_HOST = '172.31.x.x'
+        TOMCAT_USER = 'ubuntu'
+        TOMCAT_HOME = '/opt/tomcat'
+    }
+
     stages {
 
-        stage('git clone') {
+        stage('Git Clone') {
             steps {
                 git branch: 'main',
                     url: 'https://github.com/softencloud/helloworld-java.git'
             }
         }
 
-        stage('maven build') {
+        stage('Maven Build') {
             steps {
-                sh 'sudo mvn clean install'
+                sh 'mvn clean package -DskipTests'
             }
         }
 
-        stage('docker build') {
+        stage('Check WAR File') {
             steps {
-                sh 'sudo docker build -t javaapp:latest -f /root/Dockerfile .'
+                sh 'ls -lh target/*.war'
             }
         }
 
-        stage('Docker Login & Push') {
+        stage('Deploy to Tomcat') {
             steps {
-                withCredentials([usernamePassword(
-                    credentialsId: 'anujohn',
-                    usernameVariable: 'DOCKER_USER',
-                    passwordVariable: 'DOCKER_PASS'
-                )]) {
-
+                sshagent(['tomcat-ssh']) {
                     sh '''
-                        echo "$DOCKER_PASS" | sudo docker login -u "$DOCKER_USER" --password-stdin
+                        WAR_FILE=$(find target -maxdepth 1 -name "*.war" | head -1)
 
-                        sudo docker tag javaapp:latest anujohn/javaapp:latest
+                        test -n "$WAR_FILE"
 
-                        sudo docker push anujohn/javaapp:latest
+                        scp -o StrictHostKeyChecking=no \
+                            "$WAR_FILE" \
+                            ${TOMCAT_USER}@${TOMCAT_HOST}:/tmp/app.war
+
+                        ssh -o StrictHostKeyChecking=no \
+                            ${TOMCAT_USER}@${TOMCAT_HOST} \
+                            "sudo /usr/bin/install -o tomcat -g tomcat -m 644 /tmp/app.war ${TOMCAT_HOME}/webapps/app.war && sudo /bin/systemctl restart tomcat"
                     '''
                 }
             }
         }
+    }
 
-        stage('Run Ansible Playbook via SSH') {
-            steps {
-                sshagent(['anu']) {
-                    sh '''
-                        ssh -o StrictHostKeyChecking=no ansible@172.31.43.156 "ansible-playbook /etc/ansible/playbook.yml"
-                    '''
-                }
-            }
+    post {
+        success {
+            echo 'Java application deployed successfully to Tomcat!'
         }
 
+        failure {
+            echo 'Deployment failed. Check Jenkins Console Output.'
+        }
     }
 }
-
-
