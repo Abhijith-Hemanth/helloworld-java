@@ -3,7 +3,7 @@ pipeline {
     agent any
 
     environment {
-        TOMCAT_HOST = '172.31.x.x'
+        TOMCAT_HOST = '172.31.8.35'
         TOMCAT_USER = 'ubuntu'
         TOMCAT_HOME = '/opt/tomcat'
     }
